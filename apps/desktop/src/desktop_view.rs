@@ -474,8 +474,7 @@ impl DesktopView {
         let offboard_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("User UUID to revoke all access"));
         let mfa_code_input = cx.new(|cx| InputState::new(window, cx).placeholder("000000"));
-        let login_totp_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("000000"));
+        let login_totp_input = cx.new(|cx| InputState::new(window, cx).placeholder("000000"));
         let confirm_text_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Type to confirm"));
         let settings_name_input = cx.new(|cx| {
@@ -963,7 +962,14 @@ impl DesktopView {
                 .ok();
                 return;
             }
-            Self::apply_login(this.clone(), login, password.clone(), server_url.clone(), cx).await;
+            Self::apply_login(
+                this.clone(),
+                login,
+                password.clone(),
+                server_url.clone(),
+                cx,
+            )
+            .await;
         })
         .detach();
     }
@@ -3894,35 +3900,59 @@ impl DesktopView {
                                             this.key_handlers_registered = true;
                                         });
                                         let esc_entity = entity.clone();
-                                        window.on_key_event(move |event: &gpui::KeyDownEvent, _phase, window, cx| {
-                                            if event.keystroke.key.as_str() == "escape" {
-                                                cx.update_entity::<DesktopView, _>(&esc_entity, |this, cx| {
-                                                    if this.vault_adding
-                                                        || this.pending_delete.is_some()
-                                                        || this.pending_delete_project.is_some()
-                                                        || this.pending_delete_secret.is_some()
-                                                        || this.pending_offboard.is_some()
-                                                        || this.pending_create_project
-                                                    {
-                                                        this.vault_adding = false;
-                                                        this.pending_delete = None;
-                                                        this.pending_delete_project = None;
-                                                        this.pending_delete_secret = None;
-                                                        this.pending_offboard = None;
-                                                        this.pending_create_project = false;
-                                                        this.confirm_text_input
-                                                            .update(cx, |s, cx| s.set_value("", window, cx));
-                                                        cx.notify();
-                                                    }
-                                                });
-                                            }
-                                        });
+                                        window.on_key_event(
+                                            move |event: &gpui::KeyDownEvent,
+                                                  _phase,
+                                                  window,
+                                                  cx| {
+                                                if event.keystroke.key.as_str() == "escape" {
+                                                    cx.update_entity::<DesktopView, _>(
+                                                        &esc_entity,
+                                                        |this, cx| {
+                                                            if this.vault_adding
+                                                                || this.pending_delete.is_some()
+                                                                || this
+                                                                    .pending_delete_project
+                                                                    .is_some()
+                                                                || this
+                                                                    .pending_delete_secret
+                                                                    .is_some()
+                                                                || this.pending_offboard.is_some()
+                                                                || this.pending_create_project
+                                                            {
+                                                                this.vault_adding = false;
+                                                                this.pending_delete = None;
+                                                                this.pending_delete_project = None;
+                                                                this.pending_delete_secret = None;
+                                                                this.pending_offboard = None;
+                                                                this.pending_create_project = false;
+                                                                this.confirm_text_input.update(
+                                                                    cx,
+                                                                    |s, cx| {
+                                                                        s.set_value("", window, cx)
+                                                                    },
+                                                                );
+                                                                cx.notify();
+                                                            }
+                                                        },
+                                                    );
+                                                }
+                                            },
+                                        );
                                         let act_entity = entity.clone();
-                                        window.on_key_event(move |_event: &gpui::KeyDownEvent, _phase, _window, cx| {
-                                            cx.update_entity::<DesktopView, _>(&act_entity, |this, _cx| {
-                                                this.last_activity = Instant::now();
-                                            });
-                                        });
+                                        window.on_key_event(
+                                            move |_event: &gpui::KeyDownEvent,
+                                                  _phase,
+                                                  _window,
+                                                  cx| {
+                                                cx.update_entity::<DesktopView, _>(
+                                                    &act_entity,
+                                                    |this, _cx| {
+                                                        this.last_activity = Instant::now();
+                                                    },
+                                                );
+                                            },
+                                        );
                                     }
                                 },
                             )

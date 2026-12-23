@@ -22,37 +22,37 @@ The CLI persists its server URL and session in a single JSON file at `~/.config/
 
 Log in a user with the OPAQUE handshake and store a session. Prompts for the username if omitted and for the master password interactively.
 
-<Code lang="bash" title="Terminal" code={`vautr-cli login you@example.com`} />
+<Code lang="bash" title="Terminal" code={"vautr-cli login you@example.com"} />
 
 ### `register <username>`
 
 Register a new account. Runs the OPAQUE registration exchange; the server receives a registration record, not a password.
 
-<Code lang="bash" title="Terminal" code={`vautr-cli register you@example.com`} />
+<Code lang="bash" title="Terminal" code={"vautr-cli register you@example.com"} />
 
 ### `logout`
 
 Clear the stored session from the local config.
 
-<Code lang="bash" title="Terminal" code={`vautr-cli logout`} />
+<Code lang="bash" title="Terminal" code={"vautr-cli logout"} />
 
 ### `list [--project <uuid>]`
 
 List projects and their secrets. Restrict the output to one project with `--project`.
 
-<Code lang="bash" title="Terminal" code={`vautr-cli list --project 3f9d2e10-1c4b-4a2e-9d7f-0a1b2c3d4e5f`} />
+<Code lang="bash" title="Terminal" code={"vautr-cli list --project 3f9d2e10-1c4b-4a2e-9d7f-0a1b2c3d4e5f"} />
 
 ### `get <key> [--project <uuid>]`
 
 Reveal a secret's plaintext value by key. The key may be `project-name/key`; pass `--project` to restrict lookup to a project UUID.
 
-<Code lang="bash" title="Terminal" code={`vautr-cli get API_KEY`} />
+<Code lang="bash" title="Terminal" code={"vautr-cli get API_KEY"} />
 
 ### `run <command> [args…]`
 
 Run a command with resolved secrets injected into its environment. Everything after `run` is the command to execute, including flags (hyphen values are allowed):
 
-<Code lang="bash" title="Terminal" code={`vautr-cli run -- ./deploy.sh --env staging`} />
+<Code lang="bash" title="Terminal" code={"vautr-cli run -- ./deploy.sh --env staging"} />
 
 This is the safest way to consume secrets in scripts: plaintext enters the child process's environment and never touches your shell history or the terminal.
 
@@ -60,13 +60,13 @@ This is the safest way to consume secrets in scripts: plaintext enters the child
 
 Create a project. `--proj-type` selects `personal` (default) or `shared`.
 
-<Code lang="bash" title="Terminal" code={`vautr-cli create project "Demo" --description "Side project secrets" --proj-type personal`} />
+<Code lang="bash" title="Terminal" code={"vautr-cli create project \"Demo\" --description \"Side project secrets\" --proj-type personal"} />
 
 ### `create secret <key> --project <uuid> [--value <value>]`
 
 Create a secret in a project. If you omit `--value`, the CLI reads the plaintext from standard input, which keeps the secret out of shell history:
 
-<Code lang="bash" title="Terminal" code={`vautr-cli create secret API_KEY --project <uuid>`} />
+<Code lang="bash" title="Terminal" code={"vautr-cli create secret API_KEY --project <uuid>"} />
 
 ### `edit project <uuid> [--name <name>] [--description <text>]`
 

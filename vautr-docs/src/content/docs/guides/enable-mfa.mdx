@@ -18,12 +18,11 @@ Use this guide to add a second factor to your Vautr account. Vautr supports TOTP
 
 Request an enrollment challenge, which returns the shared secret:
 
-<Code lang="bash" title="Terminal" code={`curl -X POST -H "Authorization: Bearer <token>" http://localhost:8080/mfa/totp/issue`} />
+<Code lang="bash" title="Terminal" code={"curl -X POST -H \"Authorization: Bearer <token>\" http://localhost:8080/mfa/totp/issue"} />
 
 Add the secret to your authenticator app, then confirm the current 6-digit code to activate the factor:
 
-<Code lang="bash" title="Terminal" code={`curl -X POST -H "Authorization: Bearer <token>" \\
-  -d '{"code":"123456"}' http://localhost:8080/mfa/totp/verify`} />
+<Code lang="bash" title="Terminal" code={"curl -X POST -H \"Authorization: Bearer <token>\" \\\\\n  -d '{\"code\":\"123456\"}' http://localhost:8080/mfa/totp/verify"} />
 
 From then on, logins finish only with a valid code from the app.
 
@@ -45,7 +44,7 @@ Enrollment issues single-use recovery codes. Store them with the same care as yo
 
 Query which factors are active:
 
-<Code lang="bash" title="Terminal" code={`curl -H "Authorization: Bearer <token>" http://localhost:8080/mfa/status`} />
+<Code lang="bash" title="Terminal" code={"curl -H \"Authorization: Bearer <token>\" http://localhost:8080/mfa/status"} />
 
 Operators manage the organization-wide policy — for example, requiring MFA before logins succeed — with `GET /mfa/policy` and `PUT /mfa/policy`. When the policy demands a second factor, clients that skip it receive an `MfaRequiredError`, which the TypeScript SDK exports for you to handle explicitly.
 

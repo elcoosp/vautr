@@ -173,13 +173,9 @@ impl AuthClient {
         let sresp = B64
             .decode(&start_resp.registration_response)
             .map_err(|e| format!("register/start b64 decode: {e}"))?;
-        let (upload, _export_key, _st) = state::registration_finish(
-            &cstate,
-            &sresp,
-            password,
-            username.as_bytes(),
-        )
-        .map_err(|e| format!("opaque: {e}"))?;
+        let (upload, _export_key, _st) =
+            state::registration_finish(&cstate, &sresp, password, username.as_bytes())
+                .map_err(|e| format!("opaque: {e}"))?;
 
         let _finish: RegisterFinishResp = send_json(
             self.client
@@ -235,13 +231,9 @@ impl AuthClient {
         let sresp = B64
             .decode(&start_resp.login_response)
             .map_err(|e| format!("login/start b64 decode: {e}"))?;
-        let (upload, _session_key, _st) = state::login_finish(
-            &cstate,
-            &sresp,
-            password,
-            username.as_bytes(),
-        )
-        .map_err(|e| format!("opaque: {e}"))?;
+        let (upload, _session_key, _st) =
+            state::login_finish(&cstate, &sresp, password, username.as_bytes())
+                .map_err(|e| format!("opaque: {e}"))?;
 
         let finish_resp: LoginFinishResp = send_json(
             self.client

@@ -133,8 +133,13 @@ pub fn save_session(session: &PersistedSession) -> bool {
     // VTRFIX-SEC-H16: this file holds a live bearer token. Write it 0600
     // atomically (temp + rename) so a crash cannot leave a partial file and
     // other local users cannot read the token.
-    write_private_atomic(&path, serde_json::to_string_pretty(&wrapped).unwrap_or_default().as_bytes())
-        .is_ok()
+    write_private_atomic(
+        &path,
+        serde_json::to_string_pretty(&wrapped)
+            .unwrap_or_default()
+            .as_bytes(),
+    )
+    .is_ok()
 }
 
 /// VTRFIX-SEC-H16: write `bytes` to `path` with mode 0600 (unix) using an
