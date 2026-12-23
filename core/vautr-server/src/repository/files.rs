@@ -242,33 +242,6 @@ impl Repository {
         .fetch_all(&self.pool)
         .await
     }
-
-    /// Mark every chunk of a manifest owned by `user_id` as uploaded (invoked on
-    /// commit). Mirrors the post-assembly state of the S3 multipart upload.
-    ///
-    /// VTRFIX (MEDIUM): this is now only used by tests/legacy paths — the
-    /// `upload_complete` handler no longer calls it, because marking chunks
-    /// `uploaded` that were never received would mask data loss. Completeness
-    /// is verified by counting `file_chunks` with status `uploaded` instead
-    /// (see `count_chunks_uploaded`).
-    #[allow(dead_code)]
-    pub async fn set_all_chunks_uploaded(
-        &self,
-        file_uuid: &str,
-        user_id: &str,
-    ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "UPDATE file_chunks SET status = 'uploaded' \
-             WHERE file_uuid = ? AND file_uuid IN \
-               (SELECT file_uuid FROM file_manifests WHERE file_uuid = ? AND owner_user_id = ?)",
-        )
-        .bind(file_uuid)
-        .bind(file_uuid)
-        .bind(user_id)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
 }
 
 impl Repository {

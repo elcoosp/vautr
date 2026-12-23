@@ -169,3 +169,41 @@ proptest! {
 }
 
 // `tokio` is pulled in via dev-dependency for the async test runtime (see #[tokio::test]).
+
+// ---------------------------------------------------------------------------
+// VTRFIX-SEC-H31: a hostile manifest (server-relayed payload) with an
+// oversized `chunk_size` must be rejected up front — `decrypt_file_stream`
+// sizes its ciphertext buffer from `manifest.chunk_len`, so without the cap
+// a ~4 GiB allocation happens before a single byte is read (OOM DoS).
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn hostile_manifest_oversized_chunk_size_fails_fast() {
+    let mut m = make_manifest(u32::MAX as u64);
+    m.chunk_size = u32::MAX;
+    m.total_chunks = 1;
+
+    let mut input = Cursor::new(Vec::new());
+    let mut output = Cursor::new(Vec::new());
+    let err = decrypt_file_stream(&mut input, &mut output, &fek(), &m)
+        .await
+        .expect_err("oversized chunk_size must be rejected before any allocation");
+    assert!(
+        matches!(err, FileError::ManifestGeometry(_)),
+        "expected ManifestGeometry, got {err:?}"
+    );
+}
+
+#[tokio::test]
+async fn hostile_manifest_oversized_chunk_size_fails_encrypt_too() {
+    let mut m = make_manifest(u32::MAX as u64);
+    m.chunk_size = u32::MAX;
+    m.total_chunks = 1;
+
+    let mut input = Cursor::new(Vec::new());
+    let mut output = Cursor::new(Vec::new());
+    let err = encrypt_file_stream(&mut input, &mut output, &fek(), &m)
+        .await
+        .expect_err("encrypt path validates the same geometry");
+    assert!(matches!(err, FileError::ManifestGeometry(_)), "got {err:?}");
+}

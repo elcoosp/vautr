@@ -37,3 +37,7 @@ test-instrumentation = []
 [dev-dependencies]
 hex = "0.4"
 proptest = "1"
+
+# Inherit the workspace clippy policy (see [workspace.lints.clippy]).
+[lints]
+workspace = true

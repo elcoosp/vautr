@@ -62,12 +62,15 @@ pub(crate) async fn item_put(
         .map_err(|e| ApiError::internal(&e.to_string()))?
     {
         UpsertOutcome::Updated => {
+            // VTRFIX-BUG-C21: a concurrent DELETE/tombstone between the OCC
+            // write and this re-read makes `get_item` return None — a panic
+            // before the fix. Fail with an internal error instead.
             let row = st
                 .repo
                 .get_item(&uuid, &user_id)
                 .await
                 .map_err(|e| ApiError::internal(&e.to_string()))?
-                .unwrap();
+                .ok_or_else(|| ApiError::internal("item vanished after upsert"))?;
             Ok(Json(ItemPutResp {
                 uuid,
                 version: row.version,
@@ -83,12 +86,13 @@ pub(crate) async fn item_put(
                     user_id: user_id.clone(),
                     uuid: uuid.parse().unwrap_or_default(),
                 });
+            // VTRFIX-BUG-C21: same lost-race guard as the Updated arm.
             let row = st
                 .repo
                 .get_item(&uuid, &user_id)
                 .await
                 .map_err(|e| ApiError::internal(&e.to_string()))?
-                .unwrap();
+                .ok_or_else(|| ApiError::internal("item vanished after recover"))?;
             Ok(Json(ItemPutResp {
                 uuid,
                 version: row.version,

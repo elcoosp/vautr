@@ -57,19 +57,32 @@ pub fn decrypt_archive(key: &[u8; 32], archive: &[u8]) -> RestoreResult<ArchiveP
 pub fn write_snapshot(snapshot: &[u8], dest: &Path) -> RestoreResult<()> {
     use std::io::Write;
     let tmp = dest.with_extension("db.tmp");
-    {
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
+    // VTRFIX-SEC-M34: the snapshot bytes are the decrypted vault — create the
+    // temp file 0600 (unix) and unlink it if any step fails, so an interrupted
+    // restore leaves no plaintext `.db.tmp` behind.
+    let write_res = (|| -> RestoreResult<()> {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts
             .open(&tmp)
             .map_err(|e| RestoreError::Io(format!("open tmp: {e}")))?;
         f.write_all(snapshot)
             .map_err(|e| RestoreError::Io(format!("write tmp: {e}")))?;
         f.sync_all()
             .map_err(|e| RestoreError::Io(format!("fsync tmp: {e}")))?;
+        drop(f);
+        std::fs::rename(&tmp, dest).map_err(|e| RestoreError::Io(format!("rename: {e}")))?;
+        Ok(())
+    })();
+    if write_res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return write_res;
     }
-    std::fs::rename(&tmp, dest).map_err(|e| RestoreError::Io(format!("rename: {e}")))?;
 
     // Drop stale WAL sidecars so SQLite does not replay an unrelated log over
     // the freshly-installed file.

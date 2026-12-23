@@ -12,7 +12,7 @@ use crate::aead::NONCE_LEN;
 use crate::error::{CryptoError, Result};
 use crate::kdf::MK_LEN;
 use chacha20poly1305::aead::{Aead, KeyInit};
-use chacha20poly1305::{Key, XChaCha20Poly1305};
+use chacha20poly1305::XChaCha20Poly1305;
 use hkdf::Hkdf;
 use rand::RngCore;
 use sha2::Sha256;
@@ -28,6 +28,7 @@ pub type SharingSecretKey = [u8; 32];
 /// A user's long-term sharing keypair.
 #[derive(Clone)]
 pub struct SharingKeyPair {
+    /// The X25519 public key shared with peers (not secret).
     pub public: SharingPublicKey,
     secret: Zeroizing<SharingSecretKey>,
 }
@@ -75,6 +76,12 @@ fn derive_share_key(shared_secret: &[u8; 32]) -> Zeroizing<[u8; 32]> {
     okm
 }
 
+/// Build the AEAD cipher for a sharing envelope (replaces the deprecated
+/// `Key::from_slice` constructor of the updated `chacha20poly1305` rc).
+fn share_cipher(key: &[u8; 32]) -> XChaCha20Poly1305 {
+    XChaCha20Poly1305::new(key.into())
+}
+
 /// Associated-data for the sharing envelope: binds to the recipient key + item.
 fn share_ad(recipient_pk: &SharingPublicKey, item_uuid: &Uuid) -> [u8; 48] {
     let mut ad = [0u8; 48];
@@ -117,12 +124,12 @@ pub fn share_item(
 
     // Seal with custom AD using the same XChaCha20-Poly1305 primitive as the
     // rest of the vault (ADR-007: AD = recipient_pk ‖ item_uuid).
-    let cipher = XChaCha20Poly1305::new(Key::from_slice(&key[..]));
+    let cipher = share_cipher(&key);
     let nonce_bytes = random_nonce();
-    let nonce = chacha20poly1305::XNonce::from_slice(&nonce_bytes);
+    let nonce = chacha20poly1305::XNonce::from(nonce_bytes);
     let mut ct = cipher
         .encrypt(
-            nonce,
+            &nonce,
             chacha20poly1305::aead::Payload { msg: sik, aad: &ad },
         )
         .map_err(|_| CryptoError::Internal("share seal failed".into()))?;
@@ -155,11 +162,20 @@ pub fn unwrap_shared_item(
     let key = derive_share_key(shared.as_bytes());
     let ad = share_ad(&recipient.public, item_uuid);
 
-    let cipher = XChaCha20Poly1305::new(Key::from_slice(&key[..]));
-    let nonce = chacha20poly1305::XNonce::from_slice(nonce_bytes);
-    let pt = cipher
-        .decrypt(nonce, chacha20poly1305::aead::Payload { msg: ct, aad: &ad })
-        .map_err(|_| CryptoError::TagMismatch)?;
+    let cipher = share_cipher(&key);
+    let nonce: chacha20poly1305::XNonce = nonce_bytes
+        .try_into()
+        .expect("nonce is exactly NONCE_LEN bytes");
+    // VTRFIX-SEC-Z01: hold the unwrapped SIK plaintext in a `Zeroizing` guard
+    // so the intermediate buffer is wiped on drop, not just the final copy.
+    let pt = Zeroizing::new(
+        cipher
+            .decrypt(
+                &nonce,
+                chacha20poly1305::aead::Payload { msg: ct, aad: &ad },
+            )
+            .map_err(|_| CryptoError::TagMismatch)?,
+    );
 
     if pt.len() != MK_LEN {
         return Err(CryptoError::MalformedCiphertext);

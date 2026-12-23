@@ -35,6 +35,7 @@ use zeroize::Zeroizing;
 /// format. Unknown magic is treated as legacy (1-in-2^32 collision risk on a
 /// random nonce — negligible and matching the documented migration policy).
 pub const ENVELOPE_MAGIC: [u8; 4] = [0x56, 0x41, 0x55, 0x54]; // "VAUT"
+/// Envelope format version (VTRFIX-SEC-M03 crypto-agility header).
 pub const ENVELOPE_VERSION: u8 = 0x01;
 /// Suite identifier for XChaCha20-Poly1305 under the enveloped format.
 pub const ENVELOPE_SUITE_XCHACHA20POLY1305: u8 = 0x01;
@@ -167,12 +168,25 @@ pub fn encrypt_with_nonce_raw(
 /// Decrypt an envelope produced by [`encrypt`].
 ///
 /// Returns `TagMismatch` on wrong key/tamper, `MalformedCiphertext` on bad length.
-pub fn decrypt(key: &[u8; 32], uuid: &Uuid, enc_key_gen: u64, envelope: &[u8]) -> Result<Vec<u8>> {
+/// The plaintext is returned in a [`Zeroizing`] guard so key/secret bytes are
+/// wiped from memory when the caller drops it (VTRFIX-SEC-Z01: decrypted
+/// plaintexts must never outlive the operation in unmanaged heap).
+pub fn decrypt(
+    key: &[u8; 32],
+    uuid: &Uuid,
+    enc_key_gen: u64,
+    envelope: &[u8],
+) -> Result<Zeroizing<Vec<u8>>> {
     decrypt_with_ad(key, &construct_ad(uuid, enc_key_gen), envelope)
 }
 
 /// Decrypt an envelope produced by [`encrypt_with_nonce`] using an explicit AD.
-pub fn decrypt_with_ad(key: &[u8; 32], ad: &[u8], envelope: &[u8]) -> Result<Vec<u8>> {
+///
+/// The plaintext is returned in a [`Zeroizing`] guard so it is wiped on drop.
+/// Callers that must hand the raw bytes across an FFI/JS boundary (where Rust
+/// drop hygiene cannot reach) can transfer them out with
+/// [`Zeroizing::into_inner`]; in-process callers should keep the guard.
+pub fn decrypt_with_ad(key: &[u8; 32], ad: &[u8], envelope: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
     // VTRFIX-SEC-M03: detect the enveloped format by magic+version+suite.
     let (nonce_offset, check_len) =
         if envelope.len() >= ENVELOPE_PREFIX_LEN && envelope[..4] == ENVELOPE_MAGIC {
@@ -197,9 +211,10 @@ pub fn decrypt_with_ad(key: &[u8; 32], ad: &[u8], envelope: &[u8]) -> Result<Vec
     let (nonce_bytes, ct) = envelope[nonce_offset..].split_at(NONCE_LEN);
     let cipher = XChaCha20Poly1305::new(key.into());
     let nonce: XNonce = nonce_bytes.try_into().expect("nonce len");
-    cipher
+    let pt = cipher
         .decrypt(&nonce, Payload { msg: ct, aad: ad })
-        .map_err(|_| CryptoError::TagMismatch)
+        .map_err(|_| CryptoError::TagMismatch)?;
+    Ok(Zeroizing::new(pt))
 }
 
 /// CSPRNG 24-byte nonce.
@@ -214,7 +229,46 @@ pub fn zeroizing_key(bytes: [u8; 32]) -> Zeroizing<[u8; 32]> {
     Zeroizing::new(bytes)
 }
 
-// VTRFIX-SEC-M03 (tracked): the documented crypto-agility envelope
-// (magic + version + suite) is not yet prepended to ciphertexts. Adding it
-// requires a versioned read path so existing stored blobs continue to
-// decode. Tracked in docs/issues/VTRFIX-LOG.md.
+/// Transfer a decrypted plaintext out of its [`Zeroizing`] guard.
+///
+/// VTRFIX-SEC-Z01 companion for FFI/JS boundaries: the guest runtime owns
+/// its own heap, so Rust-side drop hygiene cannot reach the bytes anymore.
+/// This moves the buffer out unchanged (no copy) and the caller documents
+/// its zeroization duty. In-process callers should keep the guard instead.
+pub fn into_vec(mut pt: Zeroizing<Vec<u8>>) -> Vec<u8> {
+    std::mem::take(&mut *pt)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encrypt_decrypt_roundtrip_and_tamper() {
+        let key = [7u8; 32];
+        let uuid = Uuid::new_v4();
+        let ct = encrypt(&key, &uuid, 3, b"attack at dawn").unwrap();
+        let pt = decrypt(&key, &uuid, 3, &ct).unwrap();
+        assert_eq!(&*pt, b"attack at dawn");
+        // Wrong generation (AD mismatch) must fail closed.
+        assert!(matches!(
+            decrypt(&key, &uuid, 4, &ct),
+            Err(CryptoError::TagMismatch)
+        ));
+        // Truncated envelope must be a malformed error, never a panic.
+        assert!(decrypt(&key, &uuid, 3, &ct[..10]).is_err());
+    }
+
+    #[test]
+    fn enveloped_format_rejects_unknown_suite() {
+        let key = [9u8; 32];
+        let mut bytes = Vec::from(ENVELOPE_MAGIC.as_slice());
+        bytes.push(ENVELOPE_VERSION);
+        bytes.push(0xEE); // unknown suite
+        bytes.extend_from_slice(&[0u8; NONCE_LEN + TAG_LEN + 4]);
+        assert!(matches!(
+            decrypt_with_ad(&key, &[], &bytes),
+            Err(CryptoError::UnsupportedSuite)
+        ));
+    }
+}

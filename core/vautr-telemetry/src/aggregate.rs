@@ -36,19 +36,37 @@ pub struct HistogramPercentiles {
     pub p99: Option<u64>,
 }
 
+impl serde::Serialize for Histogram {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct as _;
+        // VTRFIX-PERF-P01 companion: percentiles are computed fresh at
+        // serialization time so a heartbeat never carries a stale cache.
+        const FIELDS: usize = 5;
+        let mut st = serializer.serialize_struct("Histogram", FIELDS)?;
+        st.serialize_field("count", &self.count)?;
+        st.serialize_field("sum", &self.sum)?;
+        st.serialize_field("min", &self.min)?;
+        st.serialize_field("max", &self.max)?;
+        st.serialize_field("percentiles", &self.compute_percentiles())?;
+        st.end()
+    }
+}
+
 /// An integer-only histogram over a 24-hour window.
 ///
 /// Records the `count`, `sum`, `min` and `max` of a single metric. A bounded
 /// reservoir of raw samples is kept solely to estimate percentiles; no
 /// per-event timestamps are retained, so the temporal correlation attack
 /// vector described in spec §4.1 is eliminated.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, serde::Deserialize)]
 pub struct Histogram {
     count: u64,
     sum: u64,
     min: Option<u64>,
     max: Option<u64>,
-    /// Percentile estimates, recomputed on each `record` from the reservoir.
+    /// Percentile estimates as last *serialized* (fallback for a window
+    /// reloaded from disk whose reservoir is gone). Fresh estimates are
+    /// computed on demand from the reservoir; see [`Histogram::percentiles`].
     #[serde(default)]
     percentiles: HistogramPercentiles,
     /// Bounded raw-sample reservoir for percentile estimation (not serialized).
@@ -62,7 +80,7 @@ impl PartialEq for Histogram {
             && self.sum == other.sum
             && self.min == other.min
             && self.max == other.max
-            && self.percentiles == other.percentiles
+            && self.percentiles() == other.percentiles()
     }
 }
 
@@ -70,6 +88,12 @@ impl Eq for Histogram {}
 
 impl Histogram {
     /// Record a single integer observation.
+    ///
+    /// VTRFIX-PERF-P01: O(1) — the previous implementation re-derived the
+    /// percentiles on every record (clone + sort of the 4096-sample reservoir,
+    /// ~58 µs per sample at the cap). Percentile estimation is now lazy: it
+    /// runs only when the estimates are actually *read* (once per heartbeat
+    /// flush), not once per recorded sample.
     pub fn record(&mut self, value: u64) {
         self.count = self.count.saturating_add(1);
         self.sum = self.sum.saturating_add(value);
@@ -80,14 +104,14 @@ impl Histogram {
             self.reservoir.remove(0);
         }
         self.reservoir.push(value);
-        self.recompute_percentiles();
     }
 
-    /// Recompute p50/p95/p99 from the current reservoir (nearest-rank).
-    fn recompute_percentiles(&mut self) {
+    /// Compute p50/p95/p99 from the current reservoir (nearest-rank).
+    fn compute_percentiles(&self) -> HistogramPercentiles {
         if self.reservoir.is_empty() {
-            self.percentiles = HistogramPercentiles::default();
-            return;
+            // A reloaded window has no reservoir; the deserialized estimates
+            // are the best available view.
+            return self.percentiles;
         }
         let mut sorted = self.reservoir.clone();
         sorted.sort_unstable();
@@ -99,31 +123,34 @@ impl Histogram {
                 .min(n - 1);
             sorted[idx]
         };
-        self.percentiles = HistogramPercentiles {
+        HistogramPercentiles {
             p50: Some(rank(0.50)),
             p95: Some(rank(0.95)),
             p99: Some(rank(0.99)),
-        };
+        }
     }
 
     /// The percentile estimates for this histogram (p50/p95/p99).
+    ///
+    /// Cost is O(C log C) in the reservoir cap (4096) per call — intended for
+    /// the once-per-24h heartbeat flush, not per-event reads.
     pub fn percentiles(&self) -> HistogramPercentiles {
-        self.percentiles
+        self.compute_percentiles()
     }
 
     /// 50th percentile (median) of recorded samples, if any.
     pub fn p50(&self) -> Option<u64> {
-        self.percentiles.p50
+        self.percentiles().p50
     }
 
     /// 95th percentile of recorded samples, if any.
     pub fn p95(&self) -> Option<u64> {
-        self.percentiles.p95
+        self.percentiles().p95
     }
 
     /// 99th percentile of recorded samples, if any.
     pub fn p99(&self) -> Option<u64> {
-        self.percentiles.p99
+        self.percentiles().p99
     }
 
     /// Merge another histogram into this one (used when folding windows).
@@ -142,13 +169,13 @@ impl Histogram {
             (None, Some(b)) => Some(b),
             (None, None) => None,
         };
-        // Fold reservoirs (bounded), then recompute percentiles.
+        // Fold reservoirs (bounded); percentile estimates recompute lazily
+        // on read (VTRFIX-PERF-P01).
         self.reservoir.extend_from_slice(&other.reservoir);
         if self.reservoir.len() > RESERVOIR_CAP {
             let drop = self.reservoir.len() - RESERVOIR_CAP;
             self.reservoir.drain(0..drop);
         }
-        self.recompute_percentiles();
     }
 
     /// Number of observations recorded.

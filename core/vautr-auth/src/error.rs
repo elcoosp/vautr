@@ -1,7 +1,5 @@
 //! Authentication errors. data.md §8.4 `AuthError`.
 
-#![allow(unused)]
-
 use thiserror::Error;
 
 /// Authentication failures surfaced to the UI.

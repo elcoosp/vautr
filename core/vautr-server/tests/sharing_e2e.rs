@@ -353,7 +353,7 @@ async fn shares_live_server_inbox_accept_e2e() {
     // 6. Recipient decapsulates + decrypts -> recovers the original plaintext.
     let recovered = accept_share(&recip_keypair, &incoming).expect("accept_share");
     assert_eq!(
-        recovered, secret_plaintext,
+        &*recovered, secret_plaintext,
         "decrypted shared secret must match the original"
     );
 

@@ -10,7 +10,7 @@
 //! stored anywhere; the one-click restore test ([`crate::restore_test`]) proves
 //! they still decrypt + validate into a throwaway DB.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use sqlx::sqlite::SqlitePool;
 use thiserror::Error;
@@ -54,9 +54,44 @@ pub async fn create_snapshot(pool: &SqlitePool, dest_dir: &Path) -> BackupResult
         .await
         .map_err(|e| BackupError::Snapshot(format!("VACUUM INTO: {e}")))?;
 
+    // VTRFIX-SEC-M34: the snapshot is the FULL plaintext vault; guard it so
+    // every early-return path (short read, io error) still unlinks the file,
+    // and shrink the window where it sits at 0644-by-umask.
+    let guard = PlaintextFileGuard::arm(path.clone());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
     let bytes = std::fs::read(&path).map_err(|e| BackupError::Io(format!("read snapshot: {e}")))?;
-    let _ = std::fs::remove_file(&path);
+    drop(guard);
     Ok(bytes)
+}
+
+/// VTRFIX-SEC-M34: unlink a plaintext scratch/snapshot file on Drop unless
+/// disarmed. Guarantees a failed read/validate/teardown path cannot leave a
+/// full plaintext vault DB (0644) behind in a shared directory.
+pub(crate) struct PlaintextFileGuard {
+    path: PathBuf,
+    armed: bool,
+}
+
+impl PlaintextFileGuard {
+    pub(crate) fn arm(path: PathBuf) -> Self {
+        Self { path, armed: true }
+    }
+
+    pub(crate) fn disarm(mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for PlaintextFileGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
 }
 
 /// Seal a SQLite snapshot into an encrypted backup archive.
@@ -84,6 +119,10 @@ pub async fn count_entries(snapshot: &[u8]) -> BackupResult<u64> {
         .map_err(|e| BackupError::Snapshot(format!("scratch: {e}")))?;
     let _ = crate::restore::write_snapshot(snapshot, &scratch)
         .map_err(|e| BackupError::Snapshot(format!("write scratch: {e}")))?;
+    // VTRFIX-SEC-M34: the scratch DB holds the plaintext vault; the guard
+    // removes it on every path (previously a failed pool open / count leaked
+    // the scratch file into the shared temp dir).
+    let guard = PlaintextFileGuard::arm(scratch.clone());
     let pool = open_scratch_pool(&scratch)
         .await
         .map_err(|e| BackupError::Snapshot(format!("open scratch: {e}")))?;
@@ -92,6 +131,7 @@ pub async fn count_entries(snapshot: &[u8]) -> BackupResult<u64> {
         .await
         .map_err(|_| BackupError::Snapshot("entry count failed".into()))?;
     pool.close().await;
+    guard.disarm();
     let _ = std::fs::remove_file(&scratch);
     Ok(count.unwrap_or(0).max(0) as u64)
 }

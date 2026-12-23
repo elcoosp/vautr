@@ -51,7 +51,6 @@ impl Repository {
     // Machine accounts
     // ------------------------------------------------------------------
 
-    #[allow(clippy::too_many_arguments)]
     pub async fn create_machine_account(
         &self,
         uuid: &str,
@@ -110,7 +109,6 @@ impl Repository {
     }
 
     /// Full update (handler merges patch fields first). Returns rows affected.
-    #[allow(clippy::too_many_arguments)]
     pub async fn update_machine_account(
         &self,
         uuid: &str,
@@ -166,7 +164,6 @@ impl Repository {
     // Access tokens
     // ------------------------------------------------------------------
 
-    #[allow(clippy::too_many_arguments)]
     pub async fn create_access_token(
         &self,
         uuid: &str,

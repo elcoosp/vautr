@@ -60,7 +60,6 @@ struct RegisterStartResp {
 
 #[derive(Deserialize)]
 struct RegisterFinishResp {
-    #[allow(dead_code)]
     status: String,
 }
 
@@ -72,7 +71,6 @@ struct LoginStartResp {
 #[derive(Deserialize)]
 struct LoginFinishResp {
     session_token: Option<String>,
-    #[allow(dead_code)]
     expires_at: i64,
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -83,7 +81,6 @@ struct LoginFinishResp {
 struct AccountStatusResp {
     min_enc_key_gen: i64,
     svk_ciphertext_blob: String,
-    #[allow(dead_code)]
     #[serde(default)]
     second_factor_required: bool,
 }

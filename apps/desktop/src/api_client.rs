@@ -115,7 +115,6 @@ struct SecretListEnvelope {
 
 #[derive(Deserialize)]
 struct StatusEnvelope {
-    #[allow(dead_code)]
     status: String,
 }
 
@@ -605,7 +604,6 @@ impl ApiClient {
         Ok(env.machine_accounts)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub async fn create_machine_account(
         &self,
         token: &str,

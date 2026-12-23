@@ -17,12 +17,12 @@ use crate::encrypt::EncryptedItem;
 use crate::error::ImportFailure;
 
 /// Drop the FTS5 index and its sync triggers (part of the drop/rebuild strategy).
-const DROP_FTS_SQL: &str = r#"
+const DROP_FTS_SQL: &str = r"
 DROP TABLE IF EXISTS items_fts;
 DROP TRIGGER IF EXISTS overviews_ai;
 DROP TRIGGER IF EXISTS overviews_ad;
 DROP TRIGGER IF EXISTS overviews_au;
-"#;
+";
 
 /// VTRFIX-BUG-M03: recreate the FTS5 virtual table + triggers. This is the
 /// same DDL as `migrate::SCHEMA` (lines 71-92). Kept inline so the ingest

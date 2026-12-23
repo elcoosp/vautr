@@ -11,7 +11,7 @@ use zeroize::Zeroizing;
 use crate::error::AuthError;
 
 /// Map a raw OPAQUE/crypto failure to the auth-level protocol error.
-fn protocol_err(context: &str, e: CryptoError) -> AuthError {
+fn protocol_err(context: &str, e: &CryptoError) -> AuthError {
     AuthError::Protocol(format!("{context}: {e}"))
 }
 
@@ -39,7 +39,7 @@ pub enum LoginState {
 /// panic the client).
 pub fn registration_start(password: &str) -> Result<(Vec<u8>, Vec<u8>), AuthError> {
     let (msg, state) = opaque::client_register_start(password.as_bytes())
-        .map_err(|e| protocol_err("opaque registration start", e))?;
+        .map_err(|e| protocol_err("opaque registration start", &e))?;
     Ok((state, msg))
 }
 
@@ -60,7 +60,7 @@ pub fn registration_finish(
         password.as_bytes(),
         credential_identifier,
     )
-    .map_err(|e| protocol_err("opaque registration finish", e))?;
+    .map_err(|e| protocol_err("opaque registration finish", &e))?;
     Ok((upload, export, RegistrationState::Complete))
 }
 
@@ -70,7 +70,7 @@ pub fn registration_finish(
 /// Returns [`AuthError::Protocol`] instead of panicking on bad input.
 pub fn login_start(password: &str) -> Result<(Vec<u8>, Vec<u8>), AuthError> {
     let (msg, state) = opaque::client_login_start(password.as_bytes())
-        .map_err(|e| protocol_err("opaque login start", e))?;
+        .map_err(|e| protocol_err("opaque login start", &e))?;
     Ok((state, msg))
 }
 
@@ -92,7 +92,7 @@ pub fn login_finish(
         password.as_bytes(),
         credential_identifier,
     )
-    .map_err(|e| protocol_err("opaque login finish", e))?;
+    .map_err(|e| protocol_err("opaque login finish", &e))?;
     Ok((
         upload,
         Zeroizing::new(session_key),
@@ -161,7 +161,7 @@ pub struct LoginFinishResult {
 
 /// Begin OPAQUE registration via the structured API.
 pub fn registration_start_struct(
-    p: RegistrationStartParams,
+    p: &RegistrationStartParams,
 ) -> Result<RegistrationStartResult, AuthError> {
     let (client_state, message) = registration_start(&p.password)?;
     Ok(RegistrationStartResult {
@@ -172,7 +172,7 @@ pub fn registration_start_struct(
 
 /// Finish OPAQUE registration via the structured API.
 pub fn registration_finish_struct(
-    p: RegistrationFinishParams,
+    p: &RegistrationFinishParams,
 ) -> Result<RegistrationFinishResult, AuthError> {
     let (upload, export_key, state) = registration_finish(
         &p.client_state,
@@ -188,7 +188,7 @@ pub fn registration_finish_struct(
 }
 
 /// Begin OPAQUE login via the structured API.
-pub fn login_start_struct(p: LoginStartParams) -> Result<LoginStartResult, AuthError> {
+pub fn login_start_struct(p: &LoginStartParams) -> Result<LoginStartResult, AuthError> {
     let (client_state, message) = login_start(&p.password)?;
     Ok(LoginStartResult {
         client_state,
@@ -197,7 +197,7 @@ pub fn login_start_struct(p: LoginStartParams) -> Result<LoginStartResult, AuthE
 }
 
 /// Finish OPAQUE login via the structured API.
-pub fn login_finish_struct(p: LoginFinishParams) -> Result<LoginFinishResult, AuthError> {
+pub fn login_finish_struct(p: &LoginFinishParams) -> Result<LoginFinishResult, AuthError> {
     let (upload, session_key, state) = login_finish(
         &p.client_state,
         &p.server_response,

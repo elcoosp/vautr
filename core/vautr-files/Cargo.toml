@@ -22,3 +22,7 @@ printpdf = { version = "0.7", default-features = false }
 proptest = "1"
 tempfile = "3"
 tokio.workspace = true
+
+# Inherit the workspace clippy policy (see [workspace.lints.clippy]).
+[lints]
+workspace = true

@@ -56,3 +56,7 @@ desktop-api = []
 # Production hardening (VTR-040): lock secret heap pages with mlock() so they
 # cannot be swapped to disk. Enabled only for desktop builds. No-op elsewhere.
 mlock = ["dep:libc"]
+
+# Inherit the workspace clippy policy (see [workspace.lints.clippy]).
+[lints]
+workspace = true

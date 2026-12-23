@@ -26,7 +26,9 @@ async fn main() {
     let pool = db::connect(&db_url)
         .await
         .expect("failed to open server database / run migrations");
-    tracing::info!(%db_url, "vautr-server database ready");
+    // VTRFIX-SEC-L35: never log raw connection strings — a Postgres/MySQL URL
+    // embeds the password (`postgres://user:pass@host/db`).
+    tracing::info!(db_url = %redact_db_url(&db_url), "vautr-server database ready");
 
     let repo = Arc::new(vautr_server::repository::Repository::new(pool.clone()));
     let state = AppState::new(repo.clone());
@@ -124,5 +126,52 @@ async fn flush_wal(pool: &SqlitePool) {
     {
         Ok(_) => tracing::info!("SQLite WAL flushed"),
         Err(e) => tracing::warn!(error = %e, "wal_checkpoint(TRUNCATE) failed"),
+    }
+}
+
+/// VTRFIX-SEC-L35: strip the password component from a connection URL so the
+/// credential never reaches the logs. Scheme + host + path are preserved for
+/// ops; anything between the first `:` and `@` of the authority is redacted.
+fn redact_db_url(url: &str) -> String {
+    let (scheme_rest, rest) = match url.split_once("://") {
+        Some(x) => x,
+        None => return url.to_string(),
+    };
+    let (authority, tail) = match rest.split_once('/') {
+        Some((a, t)) => (a, Some(t)),
+        None => (rest, None),
+    };
+    let authority = match authority.rsplit_once('@') {
+        Some((userinfo, host)) => {
+            let user = userinfo.split(':').next().unwrap_or("");
+            format!("{user}:***@{host}")
+        }
+        None => authority.to_string(),
+    };
+    match tail {
+        Some(t) => format!("{scheme_rest}://{authority}/{t}"),
+        None => format!("{scheme_rest}://{authority}"),
+    }
+}
+
+#[cfg(test)]
+mod redact_tests {
+    use super::redact_db_url;
+
+    #[test]
+    fn redacts_password_in_url() {
+        assert_eq!(
+            redact_db_url("postgres://ops:s3cret@db.internal:5432/vautr"),
+            "postgres://ops:***@db.internal:5432/vautr"
+        );
+    }
+
+    #[test]
+    fn leaves_credential_free_urls_alone() {
+        assert_eq!(redact_db_url("sqlite:vautr.db"), "sqlite:vautr.db");
+        assert_eq!(
+            redact_db_url("sqlite:///tmp/vautr.db?mode=rwc"),
+            "sqlite:///tmp/vautr.db?mode=rwc"
+        );
     }
 }

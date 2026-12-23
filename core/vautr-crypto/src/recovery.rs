@@ -69,6 +69,9 @@ pub fn unwrap_svk_with_rk(
     kek_rk: &[u8; MK_LEN],
     server_user_id: &Uuid,
 ) -> Result<Zeroizing<[u8; MK_LEN]>> {
+    // VTRFIX-SEC-Z01: the AEAD plaintext (the raw SVK) comes back in a
+    // `Zeroizing` Vec, so the intermediate buffer is wiped on drop instead of
+    // lingering in freed heap memory after the copy below.
     let pt = aead::decrypt(kek_rk, server_user_id, RK_ENC_KEY_GEN, wrapped_svk_rk)
         .map_err(|_| CryptoError::RecoveryError("RK unwrap failed (bad mnemonic?)".into()))?;
     if pt.len() != MK_LEN {

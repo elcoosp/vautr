@@ -69,8 +69,13 @@ pub async fn run_restore_test(
     };
 
     let scratch: PathBuf = restore::scratch_file().map_err(RestoreTestError::from)?;
+    // VTRFIX-SEC-M34: the scratch DB holds the fully decrypted vault; the
+    // guard unlinks it on every early-return (pool open failure, integrity
+    // failure, count failure) instead of leaking it into the shared temp dir.
+    let guard = crate::backup::PlaintextFileGuard::arm(scratch.clone());
     let mut outcome = validate_in_scratch(&payload.snapshot_b64, &scratch).await?;
     let _ = std::fs::remove_file(&scratch);
+    guard.disarm();
     outcome.manifest = Some(payload.manifest.clone());
     Ok(outcome)
 }

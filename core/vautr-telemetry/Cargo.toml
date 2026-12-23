@@ -29,3 +29,12 @@ tokio = ["dep:tokio"]
 
 [dev-dependencies]
 serde_json.workspace = true
+criterion = "0.5"
+
+[[bench]]
+name = "histogram"
+harness = false
+
+# Inherit the workspace clippy policy (see [workspace.lints.clippy]).
+[lints]
+workspace = true

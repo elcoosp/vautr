@@ -79,9 +79,10 @@ struct PullPayloadsResp {
 }
 
 #[derive(serde::Deserialize)]
-#[allow(dead_code)]
 struct PayloadResult {
-    uuid: String,
+    /// The server echoes per-item uuids, but outcomes are matched
+    /// positionally to the request, so the field is deliberately not
+    /// carried (serde ignores the surplus JSON key).
     status: String,
     payload: Option<String>,
 }
@@ -108,9 +109,9 @@ struct PushBatchResp {
 }
 
 #[derive(serde::Deserialize)]
-#[allow(dead_code)]
 struct PushResult {
-    uuid: String,
+    /// Outcomes are matched positionally to the pushed batch; the echoed
+    /// uuid key is ignored by serde.
     status: String,
     current_server_state: Option<ServerState>,
 }

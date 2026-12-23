@@ -185,7 +185,8 @@ impl WebClient {
             uuid::Uuid::parse_str(&uuid).map_err(|e| JsValue::from_str(&format!("uuid: {e}")))?;
         let pt = aead::decrypt(&dek, &uuid, enc_key_gen, &payload)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
-        let handle = self.store.reveal(Zeroizing::new(pt));
+        // The handle table keeps the plaintext in its own `Zeroizing` slot.
+        let handle = self.store.reveal(pt);
         Ok(handle as u32)
     }
 

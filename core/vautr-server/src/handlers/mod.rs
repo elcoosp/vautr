@@ -71,7 +71,6 @@ impl AppState {
 
 /// Build the full router with state + middleware hooks.
 pub fn build_router(state: AppState) -> Router {
-    #[allow(unused_mut)]
     let mut router = Router::new()
         // Auth (OPAQUE over HTTP, api.md §3)
         .route("/auth/register/start", post(auth::register_start))

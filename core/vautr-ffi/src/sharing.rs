@@ -22,6 +22,7 @@ use uuid::Uuid;
 use vautr_crypto::kdf::MK_LEN;
 use vautr_crypto::sharing::{SharingKeyPair, SharingPublicKey};
 use vautr_sharing::{IncomingShare, ShareBundle, ShareGroupKey, WrappedGroupKey};
+use zeroize::Zeroizing;
 
 use crate::FfiError;
 
@@ -174,7 +175,10 @@ pub fn ffi_accept_share(
     let mut sk = [0u8; 32];
     sk.copy_from_slice(&secret);
     let kp = SharingKeyPair::from_secret(sk);
+    // FFI boundary: hand the plaintext buffer to the guest via `into_inner`
+    // (documented caller responsibility to zeroize after use).
     vautr_sharing::accept_share(&kp, &incoming)
+        .map(vautr_crypto::aead::into_vec)
         .map_err(|e| FfiError::Core(format!("accept_share: {e}")))
 }
 
@@ -264,7 +268,10 @@ pub fn ffi_decrypt_group_item(
     let gk = parse_group_key(&group_json)?;
     let item = parse_uuid(&item_uuid)?;
     let ct = b64_decode(&ct_b64)?;
+    // FFI boundary: transfer the plaintext out of its `Zeroizing` guard; the
+    // guest is documented to zeroize after use.
     gk.decrypt_item(&item, &ct)
+        .map(vautr_crypto::aead::into_vec)
         .map_err(|e| FfiError::Core(format!("decrypt: {e}")))
 }
 

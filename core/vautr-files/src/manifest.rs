@@ -10,6 +10,17 @@ use uuid::Uuid;
 /// Chunk size for streaming encryption (file-storage.md §2.1).
 pub const CHUNK_SIZE: u32 = 1 << 20; // 1 MiB
 
+/// VTRFIX-SEC-H31: hard upper bound on a manifest's `chunk_size`.
+///
+/// Manifests arrive inside item payloads that the server relays verbatim —
+/// i.e. authored by another (possibly malicious) tenant. Without a cap, a
+/// hostile manifest with `chunk_size = u32::MAX` drove `decrypt_file_stream`
+/// to `Vec::resize(chunk_len + TAG)` — a ~4 GiB allocation **before** reading
+/// a single byte, OOM-aborting the receiving device (file-storage.md caps
+/// server-side chunk uploads at 8 MiB, so 16 MiB keeps future server-side
+/// headroom while making the OOM unreachable).
+pub const MAX_CHUNK_SIZE: u32 = 16 * 1024 * 1024; // 16 MiB
+
 /// Upload/sync lifecycle of an attachment (file-storage.md §2.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AttachmentState {
@@ -84,6 +95,14 @@ impl FileManifest {
                 "chunk_size must be non-zero".into(),
             ));
         }
+        // VTRFIX-SEC-H31: reject attacker-controlled oversized geometry before
+        // any buffer sized from it is allocated (see [`MAX_CHUNK_SIZE`]).
+        if self.chunk_size > MAX_CHUNK_SIZE {
+            return Err(crate::error::FileError::ManifestGeometry(format!(
+                "chunk_size {} exceeds the maximum {}",
+                self.chunk_size, MAX_CHUNK_SIZE
+            )));
+        }
         let expected = self.total_size.div_ceil(self.chunk_size as u64).max(1) as u32;
         if self.total_chunks != expected {
             return Err(crate::error::FileError::ManifestGeometry(format!(
@@ -92,5 +111,70 @@ impl FileManifest {
             )));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// VTRFIX-SEC-H31 regression: a hostile manifest (server-relayed item
+    /// payload) declaring a ~4 GiB chunk must be rejected by `validate`
+    /// instead of passing and driving `decrypt_file_stream` into a ~4 GiB
+    /// `Vec::resize` before any byte is read.
+    #[test]
+    fn hostile_oversized_chunk_size_is_rejected() {
+        let m = FileManifest {
+            file_uuid: Uuid::new_v4(),
+            total_size: u32::MAX as u64,
+            chunk_size: u32::MAX,
+            total_chunks: 1,
+            enc_key_gen: 1,
+            content_type: "application/octet-stream".into(),
+            last_modified: 0,
+            status: AttachmentState::Available,
+            fek_wrapped: None,
+        };
+        let err = m.validate().expect_err("oversized chunk_size must fail");
+        assert!(err.to_string().contains("exceeds the maximum"));
+    }
+
+    /// The legitimate geometry (1 MiB chunks) still validates.
+    #[test]
+    fn legit_manifest_still_validates() {
+        let m = FileManifest::new(
+            Uuid::new_v4(),
+            3 * CHUNK_SIZE as u64 + 5,
+            1,
+            "text/plain".into(),
+            0,
+        );
+        assert!(m.validate().is_ok());
+        assert_eq!(m.total_chunks, 4);
+    }
+
+    /// A chunk_size at the documented maximum is accepted; one byte more is not.
+    #[test]
+    fn max_chunk_boundary() {
+        let total = MAX_CHUNK_SIZE as u64;
+        let ok = FileManifest::new(
+            Uuid::new_v4(),
+            total,
+            1,
+            "application/octet-stream".into(),
+            0,
+        );
+        assert!(ok.validate().is_ok(), "16 MiB chunks are legitimate");
+
+        let mut over = FileManifest::new(
+            Uuid::new_v4(),
+            total,
+            1,
+            "application/octet-stream".into(),
+            0,
+        );
+        over.chunk_size = MAX_CHUNK_SIZE + 1;
+        over.total_chunks = 1;
+        assert!(over.validate().is_err());
     }
 }

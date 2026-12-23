@@ -376,6 +376,34 @@ async fn ensure_visible(st: &AppState, p: &ProjectRow, caller: &str) -> Result<(
     Err(not_found())
 }
 
+/// VTRFIX-SEC-H30: the addressed group must be *linked* to project `p` —
+/// either it belongs to `p`'s organization or it holds a `project_access`
+/// grant on `p`. Without this check any caller who manages ANY project
+/// (trivially true for their own personal project) could rename, delete,
+/// or inject members into ANY group by UUID, including a group that grants
+/// another tenant's project access — a cross-tenant privilege escalation.
+async fn require_group_linked_to_project(
+    st: &AppState,
+    p: &ProjectRow,
+    g: &UserGroupRow,
+) -> Result<(), ApiError> {
+    let same_org = matches!((&g.org_id, &p.org_id), (Some(go), Some(po)) if go == po);
+    if same_org {
+        return Ok(());
+    }
+    if st
+        .repo
+        .group_has_project_grant(&p.id, &g.id)
+        .await
+        .map_err(internal_err)?
+    {
+        return Ok(());
+    }
+    // 404 rather than 403: do not reveal the group's existence to a caller
+    // with no relationship to it.
+    Err(not_found())
+}
+
 /// The caller may manage (mutate membership / project meta / offboard-scope
 /// ops) if they own the project, hold CanManage, or are an org Owner/Admin.
 async fn require_can_manage(st: &AppState, p: &ProjectRow, caller: &str) -> Result<(), ApiError> {
@@ -974,6 +1002,7 @@ async fn update_group(
         .await
         .map_err(internal_err)?
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "not_found", "group not found"))?;
+    require_group_linked_to_project(&st, &p, &g).await?;
 
     let name = req.name.clone().unwrap_or_else(|| g.name.clone());
     validate_name(&name)?;
@@ -1005,6 +1034,14 @@ async fn delete_group(
         .map_err(internal_err)?
         .ok_or_else(not_found)?;
     require_can_manage(&st, &p, &caller).await?;
+    // VTRFIX-SEC-H30: refuse to delete a group this project has no link to.
+    let g = st
+        .repo
+        .get_user_group(&group_id.to_string())
+        .await
+        .map_err(internal_err)?
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "not_found", "group not found"))?;
+    require_group_linked_to_project(&st, &p, &g).await?;
     st.repo
         .delete_user_group(&group_id.to_string())
         .await
@@ -1027,11 +1064,15 @@ async fn add_group_member(
         .map_err(internal_err)?
         .ok_or_else(not_found)?;
     require_can_manage(&st, &p, &caller).await?;
-    st.repo
+    let g = st
+        .repo
         .get_user_group(&group_id.to_string())
         .await
         .map_err(internal_err)?
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "not_found", "group not found"))?;
+    // VTRFIX-SEC-H30: refuse to add members to a group this project has no
+    // link to (the cross-tenant group-join escalation vector).
+    require_group_linked_to_project(&st, &p, &g).await?;
     st.repo
         .get_user_by_id(&req.user_uuid)
         .await
@@ -1062,6 +1103,15 @@ async fn remove_group_member(
         .map_err(internal_err)?
         .ok_or_else(not_found)?;
     require_can_manage(&st, &p, &caller).await?;
+    // VTRFIX-SEC-H30: refuse to remove members from a group this project has
+    // no link to.
+    let g = st
+        .repo
+        .get_user_group(&group_id.to_string())
+        .await
+        .map_err(internal_err)?
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "not_found", "group not found"))?;
+    require_group_linked_to_project(&st, &p, &g).await?;
     let removed = st
         .repo
         .remove_user_group_member(&group_id.to_string(), &user_uuid)

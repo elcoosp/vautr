@@ -1311,7 +1311,10 @@ impl MobileClient {
                 let mk = kdf::derive_master_key(mp, &s).ok()?;
                 let kek = key_tree::derive_kek(&mk).ok()?;
                 let pt = vautr_crypto::aead::decrypt(&kek, &Uuid::nil(), 0, &sealed).ok()?;
-                String::from_utf8(pt).ok()
+                // FFI/JSON boundary: the mnemonic leaves Rust-land here, so
+                // transfer the buffer out of its `Zeroizing` guard.
+                // FFI/JSON boundary: transfer the mnemonic bytes out of the guard.
+                String::from_utf8(vautr_crypto::aead::into_vec(pt)).ok()
             })();
             if let Some(m) = unsealed {
                 acct.recovery_mnemonic = m;

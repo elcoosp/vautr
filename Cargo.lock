@@ -10237,6 +10237,7 @@ dependencies = [
 name = "vautr-telemetry"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "reqwest",
  "serde",
  "serde_json",

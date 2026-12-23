@@ -173,7 +173,10 @@ pub fn share_item(
 /// The recipient's `SharingKeyPair` unwraps the SIK from the KEM envelope
 /// (`ephemeral_public_key`), which then decrypts the DEM payload. The SIK is
 /// held in a [`Zeroizing`] buffer only for the duration of the call.
-pub fn accept_share(recipient: &SharingKeyPair, incoming: &IncomingShare) -> Result<Vec<u8>> {
+pub fn accept_share(
+    recipient: &SharingKeyPair,
+    incoming: &IncomingShare,
+) -> Result<Zeroizing<Vec<u8>>> {
     let wrapped_sik = unb64(&incoming.wrapped_sik, "wrapped_sik")?;
     let ephemeral = unb64(&incoming.ephemeral_public_key, "ephemeral_public_key")?;
     if ephemeral.len() != 32 {
@@ -193,6 +196,9 @@ pub fn accept_share(recipient: &SharingKeyPair, incoming: &IncomingShare) -> Res
 
     let payload = unb64(&incoming.encrypted_payload, "encrypted_payload")?;
     let ad = payload_ad(&incoming.share_id);
+    // VTRFIX-SEC-Z01: the accepted share payload (plaintext secret bytes) is
+    // returned in a `Zeroizing` guard so it is wiped when the caller drops it;
+    // FFI consumers transfer it out explicitly via `Zeroizing::into_inner`.
     decrypt_with_ad(&sik, &ad, &payload).map_err(|e| ShareError::Crypto(e.to_string()))
 }
 
@@ -250,7 +256,9 @@ impl ShareGroupKey {
     }
 
     /// Decrypt a group item's payload under the Group SIK (DEM, §6.1).
-    pub fn decrypt_item(&self, item_uuid: &Uuid, ciphertext: &[u8]) -> Result<Vec<u8>> {
+    ///
+    /// VTRFIX-SEC-Z01: the plaintext is returned in a [`Zeroizing`] guard.
+    pub fn decrypt_item(&self, item_uuid: &Uuid, ciphertext: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
         let ad = payload_ad(item_uuid);
         decrypt_with_ad(&self.group_sik, &ad, ciphertext)
             .map_err(|e| ShareError::Crypto(e.to_string()))
@@ -414,7 +422,7 @@ mod tests {
         let incoming = IncomingShare::from(bundle);
 
         let recovered = accept_share(&recipient, &incoming).unwrap();
-        assert_eq!(recovered, plaintext);
+        assert_eq!(&*recovered, &plaintext[..]);
     }
 
     #[test]
@@ -479,7 +487,7 @@ mod tests {
             group_sik: member_sik,
         };
         assert_eq!(
-            member_ctx.decrypt_item(&item_uuid, &ct).unwrap(),
+            &*member_ctx.decrypt_item(&item_uuid, &ct).unwrap(),
             b"shared family secret"
         );
 
@@ -494,7 +502,7 @@ mod tests {
         assert!(member_ctx.decrypt_item(&item_uuid, &new_ct).is_err());
         // Admin can decrypt with the rotated key.
         assert_eq!(
-            rotation.new_key.decrypt_item(&item_uuid, &new_ct).unwrap(),
+            &*rotation.new_key.decrypt_item(&item_uuid, &new_ct).unwrap(),
             b"post-removal secret"
         );
         assert_eq!(rotation.rewrapped.len(), 1);

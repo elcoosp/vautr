@@ -26,3 +26,7 @@ uuid = { version = "1", features = ["v4", "serde", "js"] }
 serde.workspace = true
 serde_json.workspace = true
 vautr-crypto.workspace = true
+
+# Inherit the workspace clippy policy (see [workspace.lints.clippy]).
+[lints]
+workspace = true

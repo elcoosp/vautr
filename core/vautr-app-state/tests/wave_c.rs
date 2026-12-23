@@ -420,7 +420,11 @@ async fn e2e_share_accept_roundtrip() {
         .find(|s| s.share_id == bundle.share_id)
         .unwrap();
     let decrypted = b.accept_share(&incoming).await.expect("B accepts");
-    assert_eq!(decrypted, plaintext, "B recovers the shared plaintext");
+    assert_eq!(
+        &*decrypted,
+        &plaintext[..],
+        "B recovers the shared plaintext"
+    );
 
     // Revoking removes it from the inbox.
     b.revoke_share(bundle.share_id).await.expect("revoke");

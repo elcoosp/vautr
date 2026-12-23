@@ -5,13 +5,13 @@
 //!
 //! The local DB is the single source of offline truth (hot/cold split, WAL,
 //! `synchronous=NORMAL`, STRICT tables). Implemented surfaces:
-//! - `entity`  — SeaORM entities (item_overview, item_payload, sync_meta,
-//!               local_blacklist, quarantine, DashMapState enum).
+//! - `entity` — SeaORM entities (item_overview, item_payload, sync_meta,
+//!   local_blacklist, quarantine, DashMapState enum).
 //! - `migrate` — schema bootstrap + FTS5 triggers (db-contract §3–4).
-//! - `txn`     — save / apply_sync_batch / persist_dashmap / reaper_reset_ttl
-//!               (db-contract §5).
-//! - `query`   — FTS5/recent/overview read queries (db-contract §4).
-//! - `search`  — FTS5 query preparation (stopwords, wildcards, VTR-055).
+//! - `txn` — save / apply_sync_batch / persist_dashmap / reaper_reset_ttl
+//!   (db-contract §5).
+//! - `query` — FTS5/recent/overview read queries (db-contract §4).
+//! - `search` — FTS5 query preparation (stopwords, wildcards, VTR-055).
 
 pub mod entity;
 pub mod migrate;

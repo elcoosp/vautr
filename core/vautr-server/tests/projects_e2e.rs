@@ -328,3 +328,156 @@ async fn projects_live_server_offboarding_e2e() {
 
     let _ = std::fs::remove_file(&db_path);
 }
+
+/// VTRFIX-SEC-H30 regression (cross-tenant group tampering / privilege
+/// escalation): a caller who manages their OWN project must not be able to
+/// operate on a group belonging to another tenant's project by UUID.
+///
+/// Pre-fix attack (verified by trace): attacker creates any project, then
+/// `POST /projects/{own}/groups/{victim_group}/members` with their own user
+/// UUID — the handler checked only `require_can_manage(own_project)` and never
+/// the group↔project link, so the attacker joined the victim's group and
+/// inherited its `project_access` grant on the victim's project.
+#[tokio::test]
+async fn group_endpoints_refuse_cross_tenant_group_access() {
+    let db_path = std::env::temp_dir().join(format!("vautr_e2e_{}.db", uuid::Uuid::new_v4()));
+    let url = format!("sqlite://{}", db_path.display());
+    let pool = db::connect(&url).await.expect("connect + migrate");
+    reconcile_server_config(&pool).await;
+    let pool_for_lookup = pool.clone();
+    let repo = std::sync::Arc::new(Repository::new(pool));
+    let state = AppState::new(repo);
+
+    let app = build_router(state);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let addr = listener.local_addr().expect("local addr");
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.expect("serve");
+    });
+
+    let suffix = uuid::Uuid::new_v4().to_string();
+    let victim_email = format!("victim-{suffix}@e2e.test");
+    let attacker_email = format!("attacker-{suffix}@e2e.test");
+    let password = b"correct horse battery staple";
+
+    register(addr, &victim_email, password).await;
+    register(addr, &attacker_email, password).await;
+    let victim_tok = login(addr, &victim_email, password).await;
+    let attacker_tok = login(addr, &attacker_email, password).await;
+    let attacker_uuid = user_uuid_by_email(&pool_for_lookup, &attacker_email).await;
+
+    // Victim: shared project + a group (the group gets a CanView grant on it).
+    let (status, resp) = http(
+        addr,
+        "POST",
+        "/projects",
+        Some(&victim_tok),
+        Some(json!({ "name": "Victim Vault", "type": "shared" })),
+    )
+    .await;
+    assert_eq!(status, 201, "victim project: {resp}");
+    let victim_project = resp["uuid"].as_str().unwrap().to_string();
+
+    let (status, resp) = http(
+        addr,
+        "POST",
+        &format!("/projects/{victim_project}/groups"),
+        Some(&victim_tok),
+        Some(json!({ "name": "Victim Team" })),
+    )
+    .await;
+    assert_eq!(status, 201, "victim group: {resp}");
+    let victim_group = resp["id"].as_str().unwrap().to_string();
+
+    // Attacker: any project they manage (their own personal/shared project).
+    let (status, resp) = http(
+        addr,
+        "POST",
+        "/projects",
+        Some(&attacker_tok),
+        Some(json!({ "name": "Attacker Vault", "type": "shared" })),
+    )
+    .await;
+    assert_eq!(status, 201, "attacker project: {resp}");
+    let attacker_project = resp["uuid"].as_str().unwrap().to_string();
+
+    // Attack 1: join the victim's group through the attacker's own project.
+    let (status, _) = http(
+        addr,
+        "POST",
+        &format!("/projects/{attacker_project}/groups/{victim_group}/members"),
+        Some(&attacker_tok),
+        Some(json!({ "user_uuid": attacker_uuid })),
+    )
+    .await;
+    assert_eq!(status, 404, "cross-tenant member add must be refused");
+
+    // Attack 2: rename the victim's group.
+    let (status, _) = http(
+        addr,
+        "PATCH",
+        &format!("/projects/{attacker_project}/groups/{victim_group}"),
+        Some(&attacker_tok),
+        Some(json!({ "name": "pwned" })),
+    )
+    .await;
+    assert_eq!(status, 404, "cross-tenant rename must be refused");
+
+    // Attack 3: delete the victim's group.
+    let (status, _) = http(
+        addr,
+        "DELETE",
+        &format!("/projects/{attacker_project}/groups/{victim_group}"),
+        Some(&attacker_tok),
+        None,
+    )
+    .await;
+    assert_eq!(status, 404, "cross-tenant delete must be refused");
+
+    // Attack 4: remove a member from the victim's group.
+    let victim_uuid = user_uuid_by_email(&pool_for_lookup, &victim_email).await;
+    let (status, _) = http(
+        addr,
+        "DELETE",
+        &format!("/projects/{attacker_project}/groups/{victim_group}/members/{victim_uuid}"),
+        Some(&attacker_tok),
+        None,
+    )
+    .await;
+    assert_eq!(status, 404, "cross-tenant member removal must be refused");
+
+    // Positive control: the victim can still manage their own group.
+    let (status, resp) = http(
+        addr,
+        "PATCH",
+        &format!("/projects/{victim_project}/groups/{victim_group}"),
+        Some(&victim_tok),
+        Some(json!({ "name": "Victim Team Renamed" })),
+    )
+    .await;
+    assert_eq!(status, 200, "legitimate manage must still work: {resp}");
+    assert_eq!(resp["name"], "Victim Team Renamed");
+
+    // The victim group still holds its original name and members.
+    let (status, resp) = http(
+        addr,
+        "GET",
+        &format!("/projects/{victim_project}/groups"),
+        Some(&victim_tok),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    let groups = resp["groups"]
+        .as_array()
+        .or_else(|| resp.as_array())
+        .unwrap();
+    assert!(
+        groups.iter().any(|g| g["name"] == "Victim Team Renamed"),
+        "group intact after refused attacks: {resp}"
+    );
+
+    let _ = std::fs::remove_file(&db_path);
+}

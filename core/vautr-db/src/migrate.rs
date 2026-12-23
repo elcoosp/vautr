@@ -208,7 +208,7 @@ pub async fn run_migrations(db: &DatabaseConnection) -> Result<(), DbErr> {
             .unwrap_or_default();
         versions.into_iter().collect()
     };
-    for m in MIGRATIONS.iter() {
+    for m in MIGRATIONS {
         if applied.contains(&(m.version as i64)) {
             continue;
         }

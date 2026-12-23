@@ -48,12 +48,14 @@ pub fn encrypt_value(key_b64: &str, value: &[u8]) -> CliResult<String> {
 }
 
 /// Decrypt a base64 ciphertext envelope under a 32-byte key.
+///
+/// VTRFIX-SEC-Z01: the AEAD plaintext is already returned in a [`Zeroizing`]
+/// guard by `vautr-crypto`, so the secret bytes are wiped when this value is
+/// dropped (previously only the outer wrapper guarded the copy).
 pub fn decrypt_value(key_b64: &str, value_b64: &str) -> CliResult<Zeroizing<Vec<u8>>> {
     let key = decode_key(key_b64)?;
     let envelope = b64::decode(value_b64)?;
-    let plaintext = aead::decrypt_with_ad(&key, &[], &envelope)
-        .map_err(|e| CliError::Decrypt(e.to_string()))?;
-    Ok(Zeroizing::new(plaintext))
+    aead::decrypt_with_ad(&key, &[], &envelope).map_err(|e| CliError::Decrypt(e.to_string()))
 }
 
 /// Decode a stored base64 32-byte project key.

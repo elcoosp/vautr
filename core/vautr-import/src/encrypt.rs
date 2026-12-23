@@ -79,7 +79,7 @@ pub fn encrypt_chunk(
         .into_par_iter()
         .map(|d| encrypt_item(&d, keys))
         .collect();
-    results.map_err(|e| ImportFailure::Pipeline(e))
+    results.map_err(ImportFailure::Pipeline)
 }
 
 #[cfg(test)]

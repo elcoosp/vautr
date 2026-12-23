@@ -326,7 +326,11 @@ pub async fn reencrypt_item_txn(
 pub async fn store_svk_rk_blob(db: &DatabaseConnection, blob: &[u8]) -> Result<(), DbErr> {
     // SQLite hex blob literal — avoids needing a Statement/StatementBuilder
     // dance across sea-orm versions.
-    let hex: String = blob.iter().map(|b| format!("{:02x}", b)).collect();
+    let mut hex = String::with_capacity(blob.len() * 2);
+    for b in blob {
+        use std::fmt::Write as _;
+        let _ = write!(hex, "{b:02x}");
+    }
     let sql = format!(
         "INSERT INTO sync_meta (id, sync_cursor, min_enc_key_gen, svk_ciphertext_blob) \
          VALUES (2, 0, 0, X'{hex}') \

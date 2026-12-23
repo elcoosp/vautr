@@ -108,7 +108,7 @@ pub async fn decrypt_file_stream(
         }
 
         // On-wire chunk = Nonce(24) || (Plaintext || Tag). Read the nonce first.
-        if let Err(_) = input.read_exact(&mut header).await {
+        if input.read_exact(&mut header).await.is_err() {
             // Stream ended where a chunk was expected.
             return Err(FileError::MalformedChunk);
         }
@@ -118,7 +118,7 @@ pub async fn decrypt_file_stream(
         let ct_budget = plaintext_budget + aead::TAG_LEN;
         ciphertext.clear();
         ciphertext.resize(ct_budget, 0);
-        if let Err(_) = input.read_exact(&mut ciphertext).await {
+        if input.read_exact(&mut ciphertext).await.is_err() {
             return Err(FileError::MalformedChunk);
         }
 

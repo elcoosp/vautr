@@ -45,3 +45,7 @@ camino = "1"
 # Enables the restricted core API and the FFI `read_secret` binding. CI
 # symbol-check (prd.md) asserts `read_secret` is absent from mobile/web artifacts.
 desktop-api = ["vautr-app-state/desktop-api"]
+
+# Inherit the workspace clippy policy (see [workspace.lints.clippy]).
+[lints]
+workspace = true

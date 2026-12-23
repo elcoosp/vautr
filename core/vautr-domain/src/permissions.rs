@@ -65,7 +65,7 @@ impl ProjectPermissionSet {
 
     /// Build a permission set from an iterable of individual permissions,
     /// normalizing the inclusive hierarchy (manage ⇒ edit ⇒ view).
-    pub fn from_iter(perms: impl IntoIterator<Item = ProjectPermission>) -> Self {
+    pub fn from_permissions(perms: impl IntoIterator<Item = ProjectPermission>) -> Self {
         let mut set = Self::NONE;
         for p in perms {
             match p {
@@ -102,10 +102,13 @@ impl ProjectPermissionSet {
 
     /// Iterate over the granted permissions.
     pub fn iter(self) -> impl Iterator<Item = ProjectPermission> {
-        use ProjectPermission::*;
-        [CanView, CanEdit, CanManage]
-            .into_iter()
-            .filter(move |&p| self.grants(p))
+        [
+            ProjectPermission::CanView,
+            ProjectPermission::CanEdit,
+            ProjectPermission::CanManage,
+        ]
+        .into_iter()
+        .filter(move |&p| self.grants(p))
     }
 
     /// Whether this set grants any access at all.
@@ -175,19 +178,19 @@ mod tests {
     #[test]
     fn hierarchy_is_normalized_from_iter() {
         assert_eq!(
-            ProjectPermissionSet::from_iter([ProjectPermission::CanView]),
+            ProjectPermissionSet::from_permissions([ProjectPermission::CanView]),
             ProjectPermissionSet::VIEW_ONLY
         );
         assert_eq!(
-            ProjectPermissionSet::from_iter([ProjectPermission::CanEdit]),
+            ProjectPermissionSet::from_permissions([ProjectPermission::CanEdit]),
             ProjectPermissionSet::EDIT
         );
         assert_eq!(
-            ProjectPermissionSet::from_iter([ProjectPermission::CanManage]),
+            ProjectPermissionSet::from_permissions([ProjectPermission::CanManage]),
             ProjectPermissionSet::MANAGE
         );
         // Editing a single lower permission alone still yields view+edit.
-        let set = ProjectPermissionSet::from_iter([ProjectPermission::CanEdit]);
+        let set = ProjectPermissionSet::from_permissions([ProjectPermission::CanEdit]);
         assert!(set.grants(ProjectPermission::CanView));
         assert!(set.grants(ProjectPermission::CanEdit));
         assert!(!set.grants(ProjectPermission::CanManage));

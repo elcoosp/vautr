@@ -288,12 +288,14 @@ pub(crate) async fn sync_push_batch(
             .map_err(|e| ApiError::internal(&e.to_string()))?;
         match outcome {
             UpsertOutcome::Updated => {
+                // VTRFIX-BUG-C21: lost-race guard (concurrent delete between
+                // the OCC write and the re-read) — internal error, no panic.
                 let row = st
                     .repo
                     .get_item(&item.uuid, &user_id)
                     .await
                     .map_err(|e| ApiError::internal(&e.to_string()))?
-                    .unwrap();
+                    .ok_or_else(|| ApiError::internal("item vanished after upsert"))?;
                 results.push(PushResult {
                     uuid: item.uuid.clone(),
                     status: "success".into(),
@@ -311,12 +313,13 @@ pub(crate) async fn sync_push_batch(
                         user_id: user_id.clone(),
                         uuid: item.uuid.parse().unwrap_or_default(),
                     });
+                // VTRFIX-BUG-C21: same lost-race guard as the Updated arm.
                 let row = st
                     .repo
                     .get_item(&item.uuid, &user_id)
                     .await
                     .map_err(|e| ApiError::internal(&e.to_string()))?
-                    .unwrap();
+                    .ok_or_else(|| ApiError::internal("item vanished after recover"))?;
                 results.push(PushResult {
                     uuid: item.uuid.clone(),
                     status: "success".into(),

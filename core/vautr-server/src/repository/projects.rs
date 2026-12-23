@@ -611,6 +611,26 @@ impl Repository {
     }
 
     /// Fetch a user group by id.
+    /// VTRFIX-SEC-H30: true if `group_id` holds a `project_access` grant on
+    /// `project_id` — the only group↔project link besides belonging to the
+    /// same organization. Handlers use this to refuse operating on a group
+    /// the caller's project has no relationship with.
+    pub async fn group_has_project_grant(
+        &self,
+        project_id: &str,
+        group_id: &str,
+    ) -> Result<bool, sqlx::Error> {
+        let row: Option<(i64,)> = sqlx::query_as(
+            "SELECT 1 FROM project_access \
+             WHERE project_id = ? AND grantee_group_id = ? LIMIT 1",
+        )
+        .bind(project_id)
+        .bind(group_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.is_some())
+    }
+
     pub async fn get_user_group(&self, id: &str) -> Result<Option<UserGroupRow>, sqlx::Error> {
         sqlx::query_as::<_, UserGroupRow>("SELECT * FROM user_groups WHERE id = ?")
             .bind(id)

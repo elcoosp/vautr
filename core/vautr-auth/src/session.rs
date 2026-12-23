@@ -1,7 +1,5 @@
 //! OPAQUE session handling. api.md §3 — bearer token returned by login/finish.
 
-#![allow(unused)]
-
 /// Authenticated session token (Bearer) returned after OPAQUE login.
 ///
 /// `Debug` is implemented manually so the bearer token never leaks into logs,

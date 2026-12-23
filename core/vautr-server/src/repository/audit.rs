@@ -144,7 +144,6 @@ impl Repository {
     }
 
     /// Shared INSERT for every event type (all columns, 0012).
-    #[allow(clippy::too_many_arguments)]
     async fn insert_event(
         &self,
         event_type: &str,

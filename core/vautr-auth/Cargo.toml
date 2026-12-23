@@ -20,3 +20,7 @@ zeroize.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true
+
+# Inherit the workspace clippy policy (see [workspace.lints.clippy]).
+[lints]
+workspace = true

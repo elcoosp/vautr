@@ -70,3 +70,7 @@ webauthn = ["dep:webauthn-rs"]
 # Opt-in PostgreSQL backend (db.rs §postgres + docs/SELF-HOSTING.md). SQLite stays
 # the default; enabling this pulls in sqlx's postgres driver. OFF by default.
 postgres = ["sqlx/postgres"]
+
+# Inherit the workspace clippy policy (see [workspace.lints.clippy]).
+[lints]
+workspace = true

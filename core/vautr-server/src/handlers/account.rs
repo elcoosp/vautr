@@ -163,7 +163,7 @@ pub(crate) struct DeleteResp {
 /// BEFORE any data purge (VTR-053). The physical purge of the user's rows is
 /// performed by the account-lifecycle owner after this hook returns; this file
 /// is owned by the hardening agent and the route lives in mod.rs.
-#[allow(dead_code)] // endpoint route is wired by the router owner
+#[cfg(test)] // route intentionally not wired yet; exercised by unit tests
 pub(crate) async fn account_delete(
     State(st): State<AppState>,
     auth: Bearer,

@@ -32,3 +32,7 @@ vautr-keyring.workspace = true
 #     (Reported to coordinator as a manifest need for apps/cli; does not touch
 #     the root Cargo.toml `[workspace.dependencies]`.) ---
 clap = { version = "4", features = ["derive"] }
+
+# Inherit the workspace clippy policy (see [workspace.lints.clippy]).
+[lints]
+workspace = true

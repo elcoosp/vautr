@@ -97,7 +97,8 @@ pub fn unwrap_svk(wrapped: &[u8], kek: &[u8]) -> Result<Vec<u8>, String> {
     if pt.len() != 32 {
         return Err("unwrapped SVK has wrong length".to_string());
     }
-    Ok(pt)
+    // JS boundary: hand the buffer off (guest must zeroize after use).
+    Ok(aead::into_vec(pt))
 }
 
 // ---------------------------------------------------------------------------
@@ -125,7 +126,8 @@ pub fn unwrap_svk_with_ad(wrapped: &[u8], kek: &[u8], user_id: &str) -> Result<V
     if pt.len() != 32 {
         return Err("unwrapped SVK has wrong length".to_string());
     }
-    Ok(pt)
+    // JS boundary: hand the buffer off (guest must zeroize after use).
+    Ok(aead::into_vec(pt))
 }
 
 /// Try the user-scoped AD first; on failure, retry with the legacy nil AD.
@@ -192,7 +194,9 @@ pub fn seal_mnemonic(kek: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, String> {
 /// Open a KEK-sealed recovery mnemonic (inverse of `seal_mnemonic`).
 pub fn open_mnemonic(kek: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, String> {
     let kek = to_arr32(kek)?;
-    aead::decrypt(&kek, &SVK_AD_USER, SVK_AD_ENC_GEN, ciphertext).map_err(|e| e.to_string())
+    aead::decrypt(&kek, &SVK_AD_USER, SVK_AD_ENC_GEN, ciphertext)
+        .map(aead::into_vec)
+        .map_err(|e| e.to_string())
 }
 
 /// Derive the Data Encryption Key (DEK) from the SVK (crypto.md §2 step 5).
@@ -225,7 +229,9 @@ pub fn decrypt_item(
 ) -> Result<Vec<u8>, String> {
     let dek = to_arr32(dek)?;
     let uuid = uuid::Uuid::parse_str(uuid).map_err(|e| e.to_string())?;
-    aead::decrypt(&dek, &uuid, enc_key_gen, payload).map_err(|e| e.to_string())
+    aead::decrypt(&dek, &uuid, enc_key_gen, payload)
+        .map(aead::into_vec)
+        .map_err(|e| e.to_string())
 }
 
 /// Begin OPAQUE registration. Returns `(message_to_server, client_state)`.

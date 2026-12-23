@@ -1543,8 +1543,12 @@ impl VautrClient {
     }
 
     /// Accept an incoming share: decapsulate the SIK with our sharing keypair,
-    /// decrypt the DEM payload, and emit `ShareReceived`. Returns the plaintext.
-    pub async fn accept_share(&self, incoming: &IncomingShare) -> Result<Vec<u8>, String> {
+    /// decrypt the DEM payload, and emit `ShareReceived`. Returns the plaintext
+    /// in a [`Zeroizing`] guard (VTRFIX-SEC-Z01: wiped on drop).
+    pub async fn accept_share(
+        &self,
+        incoming: &IncomingShare,
+    ) -> Result<Zeroizing<Vec<u8>>, String> {
         let kp = self
             .sharing_keypair
             .read()
@@ -1872,9 +1876,15 @@ impl VautrClient {
     }
 
     /// Write the encrypted-safe JSON export to `path`.
+    ///
+    /// VTRFIX-SEC-H33: the export contains every secret the vault holds, so it
+    /// is written 0600 (unix) via a sibling temp file + fsync + atomic rename —
+    /// a crash mid-write can no longer leave a torn, world-readable plaintext
+    /// vault at the target path.
     pub async fn export_file(&self, path: &str) -> Result<(), String> {
         let bytes = self.export_to_json().await?;
-        std::fs::write(path, bytes).map_err(|e| format!("write export: {e}"))
+        write_private_atomic(std::path::Path::new(path), &bytes)
+            .map_err(|e| format!("write export: {e}"))
     }
 
     // === Offline sync (VTR-047) -------------------------------------------
@@ -1993,5 +2003,61 @@ impl CoreAction {
             | CoreAction::Autofill { handle }
             | CoreAction::RenderInOverlay { handle } => *handle,
         }
+    }
+}
+
+/// VTRFIX-SEC-H33: write `bytes` to `path` with mode 0600 (unix) through a
+/// sibling temp file + fsync + atomic rename. A crash mid-write leaves at
+/// worst a stale temp file — never a torn, world-readable plaintext vault at
+/// the target path.
+fn write_private_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut tmp_name = path.as_os_str().to_owned();
+    tmp_name.push(".vautr-tmp");
+    let tmp_path = std::path::PathBuf::from(tmp_name);
+    let write_res = (|| -> std::io::Result<()> {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&tmp_path)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp_path, path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        }
+        Ok(())
+    })();
+    if write_res.is_err() {
+        let _ = std::fs::remove_file(&tmp_path);
+    }
+    write_res
+}
+
+#[cfg(test)]
+mod export_file_tests {
+    use super::*;
+
+    /// VTRFIX-SEC-H33 regression: `export_file` must produce a 0600 file with
+    /// no temp residue (previously `std::fs::write` created a 0644-by-umask
+    /// file with a torn window on crash).
+    #[cfg(unix)]
+    #[test]
+    fn write_private_atomic_is_0600_and_clean() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("export.json");
+        write_private_atomic(&path, b"{\"vault\":true}").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert!(!dir.path().join("export.json.vautr-tmp").exists());
+        assert_eq!(std::fs::read(&path).unwrap(), b"{\"vault\":true}");
     }
 }

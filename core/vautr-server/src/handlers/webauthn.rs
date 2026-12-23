@@ -92,9 +92,12 @@ impl WebauthnService {
     }
 
     /// Record that a session token has satisfied the second factor.
+    ///
+    /// VTRFIX-SEC-M36: only the SHA-256 of the token is stored, so a memory
+    /// dump of the process yields no live bearer credentials.
     pub fn mark_second_factor_satisfied(&self, session_token: &str) {
         if let Ok(mut verified) = self.verified.lock() {
-            verified.insert(session_token.to_string());
+            verified.insert(super::auth::sha256_hex(session_token.as_bytes()));
         }
     }
 
@@ -102,7 +105,7 @@ impl WebauthnService {
     pub fn is_second_factor_satisfied(&self, session_token: &str) -> bool {
         self.verified
             .lock()
-            .map(|v| v.contains(session_token))
+            .map(|v| v.contains(&super::auth::sha256_hex(session_token.as_bytes())))
             .unwrap_or(false)
     }
 

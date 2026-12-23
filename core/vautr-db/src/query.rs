@@ -53,7 +53,7 @@ pub async fn search_overviews(
         return Ok((recent, false));
     }
 
-    let sql = r#"
+    let sql = r"
         SELECT o.uuid, o.overview_title, o.overview_subtitle,
                o.overview_icon_key, o.overview_urls, o.updated_at
         FROM items_fts f
@@ -61,7 +61,7 @@ pub async fn search_overviews(
         WHERE items_fts MATCH ?
         ORDER BY rank
         LIMIT 100
-    "#;
+    ";
     let stmt = Statement::from_sql_and_values(
         sea_orm::DatabaseBackend::Sqlite,
         sql,
@@ -115,13 +115,13 @@ pub async fn recent_overviews(
     db: &DatabaseConnection,
     limit: u32,
 ) -> Result<Vec<DecryptedOverview>, String> {
-    let sql = r#"
+    let sql = r"
         SELECT uuid, overview_title, overview_subtitle,
                overview_icon_key, overview_urls, updated_at
         FROM item_overviews
         ORDER BY updated_at DESC, created_at DESC /* VTRFIX-BUG-L01 */
         LIMIT ?
-    "#;
+    ";
     let stmt =
         Statement::from_sql_and_values(sea_orm::DatabaseBackend::Sqlite, sql, [limit.into()]);
     let rows = OverviewRow::find_by_statement(stmt)
@@ -136,12 +136,12 @@ pub async fn get_overview(
     db: &DatabaseConnection,
     uuid: &str,
 ) -> Result<DecryptedOverview, String> {
-    let sql = r#"
+    let sql = r"
         SELECT uuid, overview_title, overview_subtitle,
                overview_icon_key, overview_urls, updated_at
         FROM item_overviews
         WHERE uuid = ?
-    "#;
+    ";
     let stmt = Statement::from_sql_and_values(sea_orm::DatabaseBackend::Sqlite, sql, [uuid.into()]);
     let row = OverviewRow::find_by_statement(stmt)
         .one(db)

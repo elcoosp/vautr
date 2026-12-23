@@ -203,7 +203,7 @@ fn gen_recovery_code() -> String {
 // ---------------------------------------------------------------------------
 
 /// Approximate entropy (bits) of a password from its character-class pool size.
-#[allow(dead_code)] // exercised by unit tests; client-side enforcement helper
+#[cfg(test)] // exercised by unit tests; client-side enforcement helper
 pub(crate) fn entropy_bits(pw: &str) -> f64 {
     let n = pw.chars().count() as f64;
     if n == 0.0 {
@@ -230,7 +230,7 @@ pub(crate) fn entropy_bits(pw: &str) -> f64 {
 }
 
 /// Whether a password satisfies the given master-password policy.
-#[allow(dead_code)] // exercised by unit tests; client-side enforcement helper
+#[cfg(test)] // exercised by unit tests; client-side enforcement helper
 pub(crate) fn password_satisfies(policy: &MasterPasswordPolicy, pw: &str) -> bool {
     if pw.chars().count() < policy.min_length as usize {
         return false;
@@ -638,6 +638,20 @@ pub(crate) async fn verify_login_recovery(
         ));
     }
 
+    // VTRFIX-SEC-M37: mirror the TOTP persistent per-account lock. Without it
+    // an attacker who knows the MP could mint a fresh pending token per round
+    // (5 guesses each, indefinitely) — the pending-token cap alone does not
+    // rate-limit guessing against the account.
+    let now_ts = now_ms();
+    let (_, lock_until) = st.repo.totp_lock_state(&user_id).await.map_err(internal)?;
+    if lock_until > now_ts {
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "totp_locked",
+            "too many failed codes; try again later",
+        ));
+    }
+
     let ok = st
         .repo
         .redeem_recovery_code(&user_id, &req.recovery_code)
@@ -648,6 +662,10 @@ pub(crate) async fn verify_login_recovery(
             .bump_pending_mfa_attempts(&hash)
             .await
             .map_err(internal)?;
+        st.repo
+            .register_totp_failure(&user_id, now_ts)
+            .await
+            .map_err(internal)?;
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
             "invalid_recovery_code",
@@ -656,6 +674,10 @@ pub(crate) async fn verify_login_recovery(
     }
 
     st.repo.delete_pending_mfa(&hash).await.map_err(internal)?;
+    st.repo
+        .clear_totp_failures(&user_id)
+        .await
+        .map_err(internal)?;
 
     let token = format!("vtr-session-{}", uuid::Uuid::new_v4().simple());
     let session_expires_at = now_ms() + 86_400_000;

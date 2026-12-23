@@ -81,7 +81,9 @@ struct LoginStartResp {
 #[derive(Deserialize)]
 struct LoginFinishResp {
     session_token: String,
-    #[allow(dead_code)]
+    /// Wire field retained for the OPAQUE login contract; not consumed by the
+    /// CLI (sessions are revoked server-side / on logout).
+    #[serde(dead_code)]
     expires_at: i64,
 }
 
@@ -164,7 +166,6 @@ impl Api {
     }
 
     /// OPAQUE register finish.
-    #[allow(clippy::too_many_arguments)]
     pub async fn register_finish(
         &self,
         username: &str,

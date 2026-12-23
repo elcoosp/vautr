@@ -107,7 +107,10 @@ pub fn accept_share(incoming_json: &str, recipient_secret_b64: &str) -> Result<V
     let incoming: IncomingShare =
         serde_json::from_str(incoming_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
     let kp = parse_keypair(recipient_secret_b64).map_err(|e| JsValue::from_str(&e))?;
-    vs_accept_share(&kp, &incoming).map_err(|e| JsValue::from_str(&e.to_string()))
+    // JS boundary: hand the plaintext buffer off to the guest.
+    vs_accept_share(&kp, &incoming)
+        .map(vautr_crypto::aead::into_vec)
+        .map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
 // ---------------------------------------------------------------------------
@@ -229,7 +232,9 @@ pub fn decrypt_group_item(
     let key = group_key_from_json(&g)?;
     let item = uuid::Uuid::parse_str(item_uuid).map_err(|e| JsValue::from_str(&e.to_string()))?;
     let ct = decode_b64(ciphertext_b64)?;
+    // JS boundary: hand the plaintext buffer off to the guest.
     key.decrypt_item(&item, &ct)
+        .map(vautr_crypto::aead::into_vec)
         .map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
